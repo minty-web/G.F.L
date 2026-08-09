@@ -95,7 +95,7 @@ export function SwipeCard({ game, cover, priority = false, leaving, onSwipe, onS
       <div className={`swipe-stamp skip ${stamp('skip')}`}>NOPE</div>
       <div className={`swipe-stamp like ${stamp('like')}`}>PLAY</div>
       <div className={`swipe-stamp super ${stamp('super')}`}>MUST<br />PLAY</div>
-      <div className="card-topline"><span>{isNewRelease(game.releaseDate) ? <span className="new-pill">NEW</span> : null}PC / {game.genre}</span><span className="price-pill">FREE</span></div>
+      <div className="card-topline"><span>{isNewRelease(game.releaseDate) ? <span className="new-pill">NEW</span> : null}{game.platform} / {game.genre}</span></div>
       <div className="card-copy">
         <p className="eyebrow">A fresh quest awaits</p>
         <h2>{game.title}</h2>

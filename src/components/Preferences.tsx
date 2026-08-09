@@ -17,7 +17,6 @@ export function Preferences({ value, genres, onSave }: Props) {
       <div className="filter-heading"><span>Release window</span><small>PC only</small></div>
       <div className="year-row"><label>From<select value={draft.yearFrom} onChange={(event) => setDraft({ ...draft, yearFrom: Number(event.target.value) })}>{years.map((year) => <option key={year}>{year}</option>)}</select></label><span className="range-dash">→</span><label>To<select value={draft.yearTo} onChange={(event) => setDraft({ ...draft, yearTo: Number(event.target.value) })}>{years.map((year) => <option key={year}>{year}</option>)}</select></label></div>
     </div>
-    <div className="data-notice"><span>✦</span><p><b>Free-to-play only.</b> This no-key catalog has no price tiers or critic ratings, so we keep those signals honest instead of making them up.</p></div>
     <button className="primary-cta" onClick={() => onSave({ ...draft, yearFrom: Math.min(draft.yearFrom, draft.yearTo), yearTo: Math.max(draft.yearFrom, draft.yearTo) })}>Start the swipe <span>→</span></button>
   </section>
 }

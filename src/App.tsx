@@ -24,11 +24,23 @@ function shuffle<T>(items: T[]) {
   }
   return copy
 }
-function yearOf(game: Game) { const year = Number(game.releaseDate?.slice(0, 4)); return Number.isFinite(year) ? year : 0 }
+function yearOf(game: Game) { const year = Number(game.releaseDate?.match(/\d{4}/)?.[0]); return Number.isFinite(year) ? year : 0 }
+function likedGenres(state: AppState) { return new Set(state.swipes.filter((r) => r.direction !== 'skip').map((r) => r.game.genre.toLowerCase()).filter(Boolean)) }
+function genreAffinity(state: AppState) {
+  const affinity: Record<string, number> = {}
+  for (const record of state.swipes) {
+    if (record.direction === 'skip' || !record.game.genre) continue
+    affinity[record.game.genre] = (affinity[record.game.genre] ?? 0) + (record.direction === 'super' ? 2 : 1)
+  }
+  return affinity
+}
 function matches(game: Game, state: AppState) {
-  const genreOkay = !state.preferences.genres.length || state.preferences.genres.some((genre) => game.genre.toLowerCase().includes(genre.toLowerCase()))
   const year = yearOf(game)
-  return genreOkay && (!year || (year >= state.preferences.yearFrom && year <= state.preferences.yearTo))
+  if (year && (year < state.preferences.yearFrom || year > state.preferences.yearTo)) return false
+  if (!state.preferences.genres.length) return true
+  const genre = game.genre.toLowerCase()
+  if (state.preferences.genres.some((picked) => genre.includes(picked.toLowerCase()))) return true
+  return likedGenres(state).has(genre)
 }
 function score(game: Game, state: AppState) { return state.preferences.genres.length && state.preferences.genres.some((genre) => game.genre.toLowerCase().includes(genre.toLowerCase())) ? 100 : 0 }
 
@@ -48,16 +60,23 @@ function App() {
   const [leaving, setLeaving] = useState<SwipeDirection | null>(null)
   const deckRef = useRef<Game[]>(deck)
   deckRef.current = deck
+  const poolRef = useRef<Game[]>(pool)
+  poolRef.current = pool
   const leavingRef = useRef<SwipeDirection | null>(null)
+
+  const orderByAffinity = useCallback((games: Game[], currentState: AppState) => {
+    const affinity = genreAffinity(currentState)
+    return shuffle(games).sort((a, b) => (affinity[b.genre] ?? 0) - (affinity[a.genre] ?? 0))
+  }, [])
 
   const refill = useCallback((games: Game[], currentState: AppState) => {
     const seen = new Set(currentState.swipes.map((record) => record.game.id))
-    const eligible = shuffle(games.filter((game) => !seen.has(game.id) && matches(game, currentState)))
+    const eligible = orderByAffinity(games.filter((game) => !seen.has(game.id) && matches(game, currentState)), currentState)
     const next = eligible.slice(0, INITIAL_DECK)
     deckRef.current = next
     setDeck(next)
     setPool(eligible.slice(INITIAL_DECK))
-  }, [])
+  }, [orderByAffinity])
 
   const loadCatalog = useCallback(async () => {
     setLoading(true); setError(null); setOffline(false)
@@ -78,6 +97,8 @@ function App() {
 
   const { wishlist, skipped } = useMemo(() => partitionSwipes(state.swipes), [state.swipes])
   const current = deck[0]
+  const cover = current ? (covers[current.id] ?? current.screenshots?.[0] ?? current.thumbnail) : undefined
+  const learned = state.swipes.some((r) => r.direction !== 'skip')
 
   // ponytail: one detail fetch per top card for the bigger screenshot cover; swap for an image CDN with real srcSets when the API offers one
   useEffect(() => {
@@ -105,10 +126,19 @@ function App() {
     const nextState = readState()
     setState(nextState)
     const next = deckRef.current.slice(1)
-    deckRef.current = next
-    setDeck(next)
+    if (direction !== 'skip') {
+      // learn: re-rank everything left so liked-genre games come up next
+      const ordered = orderByAffinity([...next, ...poolRef.current], nextState)
+      const head = ordered.slice(0, next.length)
+      deckRef.current = head
+      setDeck(head)
+      setPool(ordered.slice(next.length))
+    } else {
+      deckRef.current = next
+      setDeck(next)
+    }
     if (direction === 'super' || (direction === 'like' && score(top, nextState) >= 75)) setMatch(record.game)
-  }, [])
+  }, [orderByAffinity])
 
   useEffect(() => { leavingRef.current = null; setLeaving(null) }, [tab])
 
@@ -153,10 +183,10 @@ function App() {
   const genres = useMemo(() => Array.from(new Set(catalog.map((game) => game.genre).filter(Boolean))).sort().slice(0, 18), [catalog])
 
   return <div className="app-shell">
-    <header className="topbar"><button className="brand" onClick={() => setTab('discover')} aria-label="GameForLove home"><Logo className="brand-mark" /><span className="brand-copy"><span className="brand-word">G.F.</span><span className="brand-tag">GameForLove</span></span></button><div className={`topbar-status${offline ? ' offline' : ''}`}><i></i><span>{offline ? 'Offline deck' : 'Free PC games, love curated'}</span></div></header>
+    <header className="topbar"><button className="brand" onClick={() => setTab('discover')} aria-label="GameForLove home"><Logo className="brand-mark" /><span className="brand-copy"><span className="brand-word">G.F.</span><span className="brand-tag">GameForLove</span></span></button><div className={`topbar-status${offline ? ' offline' : ''}`}><i></i><span>{offline ? 'Offline deck' : 'PC games, love curated'}</span></div></header>
     <main>
-      {tab === 'discover' && <section className="discover screen-enter"><div className="discover-head"><div><p className="section-kicker">The love lounge · daily drop</p><h1>Find games you'll <em>fall for.</em></h1></div><div className="discover-actions">{wishlist.length ? <button className="match-count" onClick={() => setTab('wishlist')} aria-label={`${wishlist.length} matches in your orbit`}>♥ <b>{wishlist.length}</b></button> : null}<button className="tune-button" onClick={() => setTab('preferences')} aria-label="Tune preferences">☷</button></div></div>
-        {loading ? <div className="deck-status"><BallJump /><h2>Shuffling the vault…</h2><p>Pulling free PC games into your deck.</p></div> : error ? <div className="deck-status error-state"><span>!</span><h2>Signal lost.</h2><p>{error}</p><button onClick={() => void loadCatalog()}>Try again</button></div> : current ? <><div className="deck"><div className="stack-card stack-back">{deck[2]?.thumbnail ? <GameImage src={deck[2].thumbnail} alt="" loading="lazy" /> : null}</div><div className="stack-card stack-middle">{deck[1]?.thumbnail ? <GameImage src={deck[1].thumbnail} alt="" loading="lazy" /> : null}</div><SwipeCard key={current.id} game={current} cover={covers[current.id]} priority leaving={leaving} onSwipe={requestSwipe} onSwipeDone={finishSwipe} onOpen={() => void openDetail(current)} /></div><ActionButtons onAction={requestSwipe} onUndo={undo} canUndo={Boolean(state.undo)} /></> : <div className="deck-status complete-state"><span>✦</span><h2>Deck complete.</h2><p>You've seen every game that fits this loadout.</p><button onClick={() => setTab('preferences')}>Retune your filters</button>{skipped.length ? <button className="soft-button" onClick={() => setTab('skipped')}>Restore a skipped game</button> : null}</div>}
+      {tab === 'discover' && <section className="discover screen-enter"><div className="discover-head"><div><p className="section-kicker">{learned ? 'Curated for you · daily drop' : 'The love lounge · daily drop'}</p><h1>Find games you'll <em>fall for.</em></h1></div><div className="discover-actions">{wishlist.length ? <button className="match-count" onClick={() => setTab('wishlist')} aria-label={`${wishlist.length} matches in your orbit`}>♥ <b>{wishlist.length}</b></button> : null}<button className="tune-button" onClick={() => setTab('preferences')} aria-label="Tune preferences">☷</button></div></div>
+        {loading ? <div className="deck-status"><BallJump /><h2>Shuffling the vault…</h2><p>Pulling PC games into your deck.</p></div> : error ? <div className="deck-status error-state"><span>!</span><h2>Signal lost.</h2><p>{error}</p><button onClick={() => void loadCatalog()}>Try again</button></div> : current ? <><div className="deck"><div className="stack-card stack-back">{deck[2]?.thumbnail ? <GameImage src={deck[2].thumbnail} alt="" loading="lazy" /> : null}</div><div className="stack-card stack-middle">{deck[1]?.thumbnail ? <GameImage src={deck[1].thumbnail} alt="" loading="lazy" /> : null}</div><SwipeCard key={current.id} game={current} cover={cover} priority leaving={leaving} onSwipe={requestSwipe} onSwipeDone={finishSwipe} onOpen={() => void openDetail(current)} /></div><ActionButtons onAction={requestSwipe} onUndo={undo} canUndo={Boolean(state.undo)} /></> : <div className="deck-status complete-state"><span>✦</span><h2>Deck complete.</h2><p>You've seen every game that fits this loadout.</p><button onClick={() => setTab('preferences')}>Retune your filters</button>{skipped.length ? <button className="soft-button" onClick={() => setTab('skipped')}>Restore a skipped game</button> : null}</div>}
         <p className="swipe-hint">Swipe or use <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd> · <kbd>Z</kbd> to undo</p>
       </section>}
       {tab === 'preferences' && <Preferences value={state.preferences} genres={genres.length ? genres : ['MMORPG', 'Shooter', 'Fighting', 'Strategy', 'Racing', 'Sports', 'Card Game']} onSave={savePrefs} />}

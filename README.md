@@ -1,6 +1,6 @@
 # GameForLove (G.F.L)
 
-GameForLove is a Tinder-style PC game discovery deck powered by the keyless [FreeToGame API](https://www.freetogame.com/api-doc). Swipe through free-to-play games and find the one you'll fall for.
+GameForLove is a Tinder-style PC game discovery deck powered by the keyless [FreeToGame API](https://www.freetogame.com/api-doc) plus a curated catalog of paid titles. Swipe through games and find the one you'll fall for — it learns your taste from every like and re-ranks the deck.
 
 ## Run it
 
